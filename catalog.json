@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "updated": "2026-12-23",
+  "license": "ODbL-1.0; © OpenStreetMap contributors",
+  "mirrors": [
+    "https://github.com/caglarsezis-prog/passcresta-road-maps/releases/download/{tag}/{file}"
+  ],
+  "packs": [
+    {
+      "id": "luxembourg",
+      "name": "Luxembourg",
+      "version": "2026-12-22",
+      "tag": "luxembourg-2026-12-22",
+      "bbox": [5.73, 49.44, 6.53, 50.19],
+      "files": [
+        {
+          "kind": "routing",
+          "file": "luxembourg.valhalla.tar",
+          "bytes": 43499520,
+          "sha256": "38739eaa4cb4f502e6de934320dba1da6c8eb46c3e5fbd2f7e9cfb3d4dae7bdf",
+          "engine": "valhalla-3.9.2"
+        }
+      ],
+      "source": "Geofabrik luxembourg-latest.osm.pbf, 2026-12-22"
+    }
+  ]
+}
