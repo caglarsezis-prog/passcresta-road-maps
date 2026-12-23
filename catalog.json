@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "license": "ODbL-1.0; © OpenStreetMap contributors",
  "mirrors": [
   "https://github.com/caglarsezis-prog/passcresta-road-maps/releases/download/{tag}/{file}"
@@ -9,7 +9,7 @@
   {
    "id": "luxembourg",
    "name": "Luxembourg",
-   "version": "2026-12-23",
+   "version": "2026-12-24",
    "tag": "luxembourg-2026-12-23",
    "bbox": [
     5.73,
@@ -217,16 +217,33 @@
      "bytes": 65211,
      "sha256": "e7b8c6fc53c96cdfce57f807ac0b12104ece5d1fc70a8436da1f9ef16613797e",
      "tag": "base-2026-12-23"
+    },
+    {
+     "kind": "parking",
+     "file": "parking_45_5.json.gz",
+     "path": "parking/parking_45_5.json.gz",
+     "bytes": 165342,
+     "sha256": "aeae062b8a4772b97bbe1061e806caf8faf8e7f7e81a57edfd346005d798f76d",
+     "tag": "parking-2026-12-24"
+    },
+    {
+     "kind": "parking",
+     "file": "parking_50_5.json.gz",
+     "path": "parking/parking_50_5.json.gz",
+     "bytes": 169886,
+     "sha256": "a7eecd29b7bd798273d202b446139ead5bb22b2a0a2da7080ad692cce457ce7c",
+     "tag": "parking-2026-12-24"
     }
    ],
    "source": "Geofabrik luxembourg-latest.osm.pbf, 2026-12-22",
-   "bytes": 103234381
+   "bytes": 103569609
   }
  ],
  "licenses": {
   "data": "ODbL-1.0, © OpenStreetMap contributors",
   "fonts": "SIL OFL 1.1 (Noto Sans)",
   "sprites": "MIT (tangrams/icons)",
-  "style": "BSD-3-Clause (@protomaps/basemaps 5.7.2)"
+  "style": "BSD-3-Clause (@protomaps/basemaps 5.7.2)",
+  "parking": "ODbL-1.0, © OpenStreetMap contributors (RV sites, truck parking, rest areas)"
  }
 }

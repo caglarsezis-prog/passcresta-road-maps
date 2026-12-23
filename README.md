@@ -24,3 +24,13 @@ Any public use of these packs must keep the attribution above and respect the OD
 - `sprite-*`: map icons derived from tangrams/icons, MIT (`LICENSE-sprites-MIT.txt`).
 
 Every file in `catalog.json` has its size and SHA-256; the app rejects any file that does not match.
+
+## Parking places (release `parking-*`)
+
+RV sites, truck parking and rest areas for Europe (incl. Turkey) and the USA, extracted from
+OpenStreetMap: `parking_<lat>_<lon>.json.gz`, one gzip JSON file per 5°×5° tile, plus
+`parking_stats_*.json`. Each place keeps only facts tagged in OSM (category, position, name,
+capacity, fee, size limits, water, electricity, showers, toilets, dump station, max stay);
+missing facts are left out, never guessed. No availability or free-space guarantee.
+
+License: ODbL 1.0, © OpenStreetMap contributors (see `LICENSE`).
