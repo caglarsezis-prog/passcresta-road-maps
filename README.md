@@ -17,3 +17,10 @@ Vector tiles follow the Protomaps basemap build (OpenStreetMap, ODbL; Natural Ea
 Routing tiles were produced with Valhalla (MIT) from Geofabrik extracts of OpenStreetMap.
 
 Any public use of these packs must keep the attribution above and respect the ODbL.
+
+## Shared assets (release `base-*`)
+- `style-light.json`: map style generated with [@protomaps/basemaps](https://github.com/protomaps/basemaps) 5.7.2 (BSD-3-Clause).
+- `font-*.pbf`: Noto Sans glyphs, SIL Open Font License 1.1 (`LICENSE-fonts-OFL.txt`).
+- `sprite-*`: map icons derived from tangrams/icons, MIT (`LICENSE-sprites-MIT.txt`).
+
+Every file in `catalog.json` has its size and SHA-256; the app rejects any file that does not match.
