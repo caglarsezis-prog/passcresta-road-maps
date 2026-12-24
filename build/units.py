@@ -3,7 +3,8 @@
 Unit = one grid cell at one level (same grid as Valhalla: 4, 1 and 0.25 degree cells).
   routing unit r<level>_<cell>: the Valhalla graph tile of that cell (gzip inside the unit)
   map unit     m<level>_<cell>: vector tiles whose centre lies in the cell
-               (z7-8 in 4 degree cells, z9-11 in 1 degree, z12-14 in 0.25 degree; gzip MVT as served)
+               (z7-8 in 4 degree cells, z9-11 in 1 degree, z12-14 in 0.25 degree; gzip MVT as served,
+               without the layers in DROP_LAYERS, default 'buildings')
 Units are concatenated into part files under 1.9 GB (GitHub limit 2 GiB per file); the index
 gives part, offset, length, unpacked bytes and SHA-256 of every unit, so a client downloads
 exactly the units it needs with HTTP range requests and never the same unit twice.
@@ -21,6 +22,60 @@ import gzip, hashlib, json, os, struct, sys
 import geo
 
 PART_MAX = 1_900_000_000
+# Vector tile layers left out of the map units: not needed to navigate (measured: build/layer_size.py).
+DROP_LAYERS = {x for x in os.environ.get('DROP_LAYERS', 'buildings').split(',') if x}
+
+
+def _varint(b, o):
+    v = s = 0
+    while True:
+        c = b[o]; o += 1
+        v |= (c & 0x7f) << s; s += 7
+        if c < 0x80:
+            return v, o
+
+
+def drop_layers(data):
+    """The tile without the DROP_LAYERS layers (protobuf level; other layers byte for byte unchanged)."""
+    if not DROP_LAYERS:
+        return data
+    gz = data[:2] == b'\x1f\x8b'
+    t = gzip.decompress(data) if gz else data
+    out, o, dropped = [], 0, False
+    while o < len(t):
+        st = o
+        key, o = _varint(t, o)
+        if key & 7 != 2:
+            return data  # not a plain MVT: keep as is
+        ln, o = _varint(t, o)
+        body = t[o:o + ln]; o += ln
+        name = None
+        if key >> 3 == 3:
+            p = 0
+            while p < len(body):
+                k2, p = _varint(body, p)
+                w = k2 & 7
+                if w == 2:
+                    l2, p = _varint(body, p)
+                    if k2 >> 3 == 1:
+                        name = body[p:p + l2].decode('utf-8', 'replace'); break
+                    p += l2
+                elif w == 0:
+                    _, p = _varint(body, p)
+                elif w == 5:
+                    p += 4
+                elif w == 1:
+                    p += 8
+                else:
+                    break
+        if name in DROP_LAYERS:
+            dropped = True
+            continue
+        out.append(t[st:o])
+    if not dropped:
+        return data
+    k = b''.join(out)
+    return gzip.compress(k, 6) if gz else k
 
 
 def entry(path, data, raw, flags):
@@ -83,6 +138,7 @@ def mapunits(pm, prepf, work):
             if idx not in own[lvl]:
                 continue
             uid = f'm{lvl}_{idx}'
+            data = drop_layers(data)
             add(work, uid, entry(f'{z}/{x}/{y}', data, len(data), 0), m['counts'], m['raw'])
             m['raw'][uid] = m['raw'].get(uid, 0) + len(data)
             n += 1

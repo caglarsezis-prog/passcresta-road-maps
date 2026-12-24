@@ -1,0 +1,105 @@
+name: map-rebuild
+# Rebuilds only the map units of published regions (e.g. without the buildings layer) and publishes a
+# new region version whose routing units and planning graph still point at the previous release
+# (index parts carry their own release tag). Phones then download only the map units that changed.
+# Open data only (Protomaps basemap build, OpenStreetMap ODbL); free standard runners.
+on:
+  workflow_dispatch:
+    inputs:
+      regions:
+        description: Comma separated region ids, or all
+        default: all
+permissions:
+  contents: write
+concurrency:
+  group: map-rebuild
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.l.outputs.list }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: |
+          gh release list --limit 300 --json tagName --jq '.[].tagName' > tags.txt
+          python3 - "${{ inputs.regions }}" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          ids = [r['id'] for r in json.load(open('build/regions.json'))['regions']]
+          tags = open('tags.txt').read().split()
+          have = [i for i in ids if any(t.startswith(f'r-{i}-') for t in tags)]
+          want = have if sys.argv[1] == 'all' else [x.strip() for x in sys.argv[1].split(',') if x.strip() in have]
+          print('list=' + json.dumps(want))
+          PY
+  map:
+    needs: plan
+    if: ${{ needs.plan.outputs.list != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        region: ${{ fromJson(needs.plan.outputs.list) }}
+    env:
+      R: ${{ matrix.region }}
+      W: /mnt/w
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo mkdir -p $W && sudo chown $USER $W
+          pip3 install -q --break-system-packages shapely==2.1.1 pmtiles==3.4.1
+          curl -fsSL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz | tar xz -C /tmp pmtiles && sudo mv /tmp/pmtiles /usr/local/bin/
+      - name: Prepare region
+        run: cd build && python3 prep.py $R $W/prep
+      - name: Map units
+        run: |
+          for i in $(seq 0 10); do D=$(date -u -d "-$i day" +%Y%m%d); curl -fsI https://build.protomaps.com/$D.pmtiles >/dev/null && break; done
+          echo "MAPBUILD=$D" >> "$GITHUB_ENV"
+          pmtiles extract https://build.protomaps.com/$D.pmtiles $W/map_lo.pmtiles --region=$W/prep/map_low.geojson --maxzoom=11 --download-threads=4
+          pmtiles extract https://build.protomaps.com/$D.pmtiles $W/map_hi.pmtiles --region=$W/prep/map_high.geojson --minzoom=12 --maxzoom=14 --download-threads=4
+          cd build
+          python3 units.py map $W/map_lo.pmtiles $W/prep/prep.json $W/u_m
+          python3 units.py map $W/map_hi.pmtiles $W/prep/prep.json $W/u_m
+          rm -f $W/map_lo.pmtiles $W/map_hi.pmtiles
+          python3 units.py pack $W/u_m $W/out $R-map $W/new.json
+      - name: Index and release
+        run: |
+          OLD=$(gh release list --limit 300 --json tagName,createdAt --jq "[.[]|select(.tagName|startswith(\"r-$R-\"))]|sort_by(.createdAt)|last|.tagName")
+          gh release download "$OLD" -p "index-$R.json" -D $W/old
+          V=$(date -u +%Y%m%d%H%M)
+          TAG="r-$R-$V"
+          python3 - "$W" "$R" "$OLD" "$TAG" "$V" <<'PY'
+          import json, sys, os
+          w, r, old_tag, tag, v = sys.argv[1:6]
+          old = json.load(open(f'{w}/old/index-{r}.json'))
+          new = json.load(open(f'{w}/new.json'))
+          parts, units, remap = [], [], {}
+          for i, p in enumerate(old['parts']):          # routing parts stay in their release
+              if any(u[1] == i and u[0].startswith('r') for u in old['units']):
+                  remap[i] = len(parts)
+                  parts.append({**p, 'tag': p.get('tag', old_tag)})
+          units += [[u[0], remap[u[1]]] + u[2:] for u in old['units'] if u[0].startswith('r')]
+          base = len(parts)
+          parts += new['parts']
+          units += [[u[0], u[1] + base] + u[2:] for u in new['units']]
+          idx = dict(old, parts=parts, units=units, version=v, tag=tag, mapBuild=os.environ['MAPBUILD'],
+                     mapLayersDropped=os.environ.get('DROP_LAYERS', 'buildings'))
+          if idx.get('plan'):
+              idx['plan'] = {**idx['plan'], 'tag': idx['plan'].get('tag', old_tag)}
+          json.dump(idx, open(f'{w}/out/index-{r}.json', 'w'), separators=(',', ':'))
+          om = sum(u[3] for u in old['units'] if u[0].startswith('m'))
+          nm = sum(u[3] for u in new['units'])
+          print(f'{r}: map units {om / 1048576:.0f} MB -> {nm / 1048576:.0f} MB ({100 - nm * 100 / max(1, om):.1f}% smaller); routing units unchanged: {len(units) - len(new["units"])}')
+          open(f'{w}/summary.txt', 'w').write(f'- {r}: map {om / 1048576:.0f} MB -> {nm / 1048576:.0f} MB ({100 - nm * 100 / max(1, om):.1f}% smaller), routing unchanged\n')
+          PY
+          rm -f $W/new.json
+          cp LICENSE $W/out/
+          printf 'Map units for %s rebuilt without the buildings layer (Protomaps build %s). Routing units and planning graph: release %s (unchanged).\n\nMap data (c) OpenStreetMap contributors, ODbL 1.0.\n' "$R" "$MAPBUILD" "$OLD" > notes.md
+          gh release create "$TAG" $W/out/* --title "$TAG" --notes-file notes.md
+          cat $W/summary.txt >> "$GITHUB_STEP_SUMMARY"
