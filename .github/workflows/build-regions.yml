@@ -64,11 +64,22 @@ jobs:
         if: ${{ !inputs.prep_only }}
         run: |
           mkdir -p $W/src
+          # Geofabrik first; some shared runner addresses are refused for a while, so retry patiently,
+          # then try the same extract at openstreetmap.fr (also free, same OpenStreetMap data, ODbL).
+          dl() {
+            for i in $(seq 1 30); do
+              curl -4 -fsSL --speed-limit 100000 --speed-time 90 -o "$2" "https://download.geofabrik.de/$1-latest.osm.pbf" && return 0
+              alt=$(echo "$1" | sed 's#^europe/great-britain$#europe/united_kingdom#')
+              curl -4 -fsSL --speed-limit 100000 --speed-time 90 -o "$2" "https://download.openstreetmap.fr/extracts/$alt-latest.osm.pbf" && { echo "from openstreetmap.fr: $1"; return 0; }
+              echo "retry $i: $1"; sleep 60
+            done
+            return 1
+          }
           for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['extracts']))"); do
-            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 --speed-limit 100000 --speed-time 90 -o $W/src/core_$(basename $e).osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
+            dl "$e" $W/src/core_$(basename $e).osm.pbf
           done
           for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['neighbours']))"); do
-            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 --speed-limit 100000 --speed-time 90 -o $W/n.osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
+            dl "$e" $W/n.osm.pbf
             osmium extract -p $W/prep/clip.poly -s complete_ways $W/n.osm.pbf -o $W/src/strip_$(basename $e).osm.pbf --overwrite
             rm -f $W/n.osm.pbf
           done
