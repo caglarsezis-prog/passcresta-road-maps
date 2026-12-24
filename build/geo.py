@@ -9,6 +9,15 @@ LEVEL_SIZE = {0: 4.0, 1: 1.0, 2: 0.25}
 _IDX = None
 
 
+def _norm(url):
+    """'.../europe/netherlands/netherlands-latest.osm.pbf' -> 'europe/netherlands' (classic download path)."""
+    path = url.split('download.geofabrik.de/')[1].replace('-latest.osm.pbf', '')
+    parts = path.split('/')
+    if len(parts) >= 2 and parts[-1] == parts[-2]:
+        parts = parts[:-1]
+    return '/'.join(parts)
+
+
 def _index():
     """Geofabrik index with outlines (build/polys/index-v1.json, kept in the repository)."""
     global _IDX
@@ -19,8 +28,7 @@ def _index():
         _IDX = {}
         for x in feats:
             url = x['properties']['urls']['pbf']
-            path = url.split('download.geofabrik.de/')[1].replace('-latest.osm.pbf', '')
-            _IDX[path] = x
+            _IDX[_norm(url)] = x
     return _IDX
 
 
@@ -135,6 +143,5 @@ def leaf_extracts(path, idx):
         if kids.get(x):
             todo += kids[x]
         elif x in idx:
-            url = idx[x]['urls']['pbf']
-            out.append(url.split('download.geofabrik.de/')[1].replace('-latest.osm.pbf', ''))
+            out.append(_norm(idx[x]['urls']['pbf']))
     return out or [path]
