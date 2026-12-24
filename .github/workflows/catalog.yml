@@ -1,0 +1,88 @@
+name: catalog
+# Builds the light overview map (optional) and catalog2.json from the published region releases.
+# Open data only; free standard runner; no secrets (repository GITHUB_TOKEN).
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Rebuild the overview map and offline style
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: catalog
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          pip3 install -q --break-system-packages shapely==2.1.1 pmtiles==3.4.1 babel==2.17.0
+          curl -4 -fsSL -o p.tgz https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz && tar xzf p.tgz pmtiles && sudo mv pmtiles /usr/local/bin/ && rm p.tgz
+      - name: Overview map and style
+        if: ${{ inputs.base }}
+        run: |
+          for i in $(seq 0 10); do D=$(date -u -d "-$i day" +%Y%m%d); curl -fsI https://build.protomaps.com/$D.pmtiles >/dev/null && break; done
+          mkdir -p b/out/fonts b/out/sprites
+          pmtiles extract https://build.protomaps.com/$D.pmtiles b/eu.pmtiles --bbox=-25,34,47,72 --maxzoom=6
+          pmtiles extract https://build.protomaps.com/$D.pmtiles b/us.pmtiles --bbox=-180,17,-64,72 --maxzoom=6
+          gh release download base-2026-12-23 -D b/old
+          python3 build/base.py b/eu.pmtiles b/us.pmtiles b/old/style-light.json b/out
+          cp b/old/sprite-* b/out/ && cp b/old/font-* b/out/ && mv b/out/style2-light.json b/out/style2-light.json
+          cp LICENSE LICENSE-fonts-OFL.txt LICENSE-sprites-MIT.txt b/out/
+          TAG=base-2-$(date -u +%Y%m%d)
+          gh release delete $TAG -y --cleanup-tag 2>/dev/null || true
+          printf 'Light overview map (zoom 0-6, Europe incl. Turkey + USA) from Protomaps build %s (OpenStreetMap, ODbL 1.0; Natural Earth), offline style (@protomaps/basemaps, BSD-3-Clause), Noto Sans glyphs (OFL), icons (MIT).\n' "$D" > notes.md
+          gh release create $TAG b/out/* --title "$TAG" --notes-file notes.md
+          ls -la b/out | awk 'NR>1{printf "- %s %.1f MB\n", $9, $5/1048576}' >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect releases
+        run: |
+          mkdir -p c
+          curl -4 -fsSL -o c/geofabrik-index.json https://download.geofabrik.de/index-v1-nogeom.json
+          gh release list --limit 200 --json tagName,createdAt > c/releases.json
+          python3 - <<'PY'
+          import json, subprocess, hashlib, os
+          rel = json.load(open('c/releases.json'))
+          regions = [r['id'] for r in json.load(open('build/regions.json'))['regions']]
+          def latest(prefix):
+              t = sorted([r for r in rel if r['tagName'].startswith(prefix)], key=lambda r: r['createdAt'])
+              return t[-1]['tagName'] if t else None
+          out = {'date': subprocess.check_output(['date', '-u', '+%Y-%m-%d']).decode().strip()}
+          for r in regions:
+              t = latest(f'r-{r}-')
+              if t:
+                  subprocess.run(['gh', 'release', 'download', t, '-p', f'index-{r}.json', '-D', 'c', '--clobber'], check=True)
+          def files(tag, d):
+              subprocess.run(['gh', 'release', 'download', tag, '-D', d, '--clobber'], check=True)
+              return [{'file': f, 'bytes': os.path.getsize(f'{d}/{f}'),
+                       'sha256': hashlib.sha256(open(f'{d}/{f}', 'rb').read()).hexdigest()} for f in sorted(os.listdir(d))]
+          t = latest('parking-')
+          if t:
+              out['parking'] = {'tag': t, 'tiles': [f for f in files(t, 'c/parking') if f['file'].startswith('parking_') and f['file'].endswith('.json.gz')]}
+          t = latest('base-2-')
+          if t:
+              fl = []
+              for f in files(t, 'c/base'):
+                  n = f['file']
+                  if n == 'overview.mbtiles': f['path'] = 'overview.mbtiles'
+                  elif n == 'style2-light.json': f['path'] = 'style.json'
+                  elif n.startswith('sprite-'): f['path'] = 'sprites/' + n[len('sprite-'):]
+                  elif n.startswith('font-'):
+                      stack, rng = n[len('font-'):-4].split('-', 1)
+                      f['path'] = f'fonts/{stack}/{rng}.pbf'
+                  else: continue
+                  fl.append(f)
+              out['base'] = {'tag': t, 'files': fl}
+          json.dump(out, open('c/rels.json', 'w'))
+          PY
+      - name: Catalog
+        run: |
+          cd build && python3 catalog.py ../c ../c/rels.json ../catalog2.json
+          cd .. && git add catalog2.json
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "catalog2.json $(date -u +%F)" || echo "no change"
+          git push
