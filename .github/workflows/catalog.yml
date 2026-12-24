@@ -28,7 +28,7 @@ jobs:
         if: ${{ inputs.base }}
         run: |
           for i in $(seq 0 10); do D=$(date -u -d "-$i day" +%Y%m%d); curl -fsI https://build.protomaps.com/$D.pmtiles >/dev/null && break; done
-          mkdir -p b/out/fonts b/out/sprites
+          mkdir -p b/out
           pmtiles extract https://build.protomaps.com/$D.pmtiles b/eu.pmtiles --bbox=-25,34,47,72 --maxzoom=6
           pmtiles extract https://build.protomaps.com/$D.pmtiles b/us.pmtiles --bbox=-180,17,-64,72 --maxzoom=6
           gh release download base-2026-12-23 -D b/old
