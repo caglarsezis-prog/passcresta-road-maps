@@ -43,7 +43,7 @@ jobs:
       - name: Collect releases
         run: |
           mkdir -p c
-          curl -4 -fsSL -o c/geofabrik-index.json https://download.geofabrik.de/index-v1-nogeom.json
+          curl -4 -fsSL --retry 8 --retry-all-errors --retry-delay 5 -o c/geofabrik-index.json https://download.geofabrik.de/index-v1-nogeom.json
           gh release list --limit 200 --json tagName,createdAt > c/releases.json
           python3 - <<'PY'
           import json, subprocess, hashlib, os
