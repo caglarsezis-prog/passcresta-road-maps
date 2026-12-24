@@ -78,7 +78,7 @@ for r in cfg:
                 continue  # states only (not the multi-state region extracts)
             poly = geo.fetch_poly(path)
             if core.contains(poly.representative_point()):
-                add_pack('us/' + p['id'], 'state', r['id'], poly, p)
+                add_pack(p['id'] if p['id'].startswith('us/') else 'us/' + p['id'], 'state', r['id'], poly, p)
     else:
         for e in r['extracts']:
             pid = e.split('/')[-1]
