@@ -98,3 +98,32 @@ def tile_center(z, x, y):
     lon = (x + 0.5) / n * 360 - 180
     lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 0.5) / n))))
     return lon, lat
+
+
+def geofabrik_index(cache='polys'):
+    import json
+    os.makedirs(cache, exist_ok=True)
+    f = os.path.join(cache, 'index-v1-nogeom.json')
+    if not os.path.exists(f):
+        subprocess.run(['curl', '-4', '-fsSL', '--retry', '8', '--retry-all-errors', '--retry-delay', '5', '-o', f,
+                        'https://download.geofabrik.de/index-v1-nogeom.json'], check=True)
+    feats = [x['properties'] for x in json.load(open(f, encoding='utf-8'))['features']]
+    return {p['id']: p for p in feats}
+
+
+def leaf_extracts(path, idx):
+    """Smallest Geofabrik extracts that together make up `path` (e.g. German states for germany)."""
+    pid = path.split('/')[-1]
+    kids = {}
+    for p in idx.values():
+        if p.get('parent'):
+            kids.setdefault(p['parent'], []).append(p['id'])
+    out, todo = [], [pid]
+    while todo:
+        x = todo.pop()
+        if kids.get(x):
+            todo += kids[x]
+        elif x in idx:
+            url = idx[x]['urls']['pbf']
+            out.append(url.split('download.geofabrik.de/')[1].replace('-latest.osm.pbf', ''))
+    return out or [path]

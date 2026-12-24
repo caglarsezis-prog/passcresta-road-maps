@@ -9,6 +9,10 @@ on:
       regions:
         description: Region ids, comma separated (see build/regions.json), or "all"
         default: benelux,germany
+      prep_only:
+        description: Only list neighbour extracts and cells (quick check)
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -57,6 +61,7 @@ jobs:
       - name: Prepare region
         run: cd build && python3 prep.py $R $W/prep
       - name: OSM data (region + 0.5 degree strip of neighbours)
+        if: ${{ !inputs.prep_only }}
         run: |
           mkdir -p $W/src
           for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['extracts']))"); do
@@ -71,12 +76,14 @@ jobs:
           rm -rf $W/src
           du -m $W/region.osm.pbf
       - name: Border points
+        if: ${{ !inputs.prep_only }}
         run: |
           osmium tags-filter $W/region.osm.pbf w/highway=motorway,trunk,primary w/route=ferry,shuttle_train -o $W/roads.osm.pbf --overwrite
           osmium export $W/roads.osm.pbf -f geojsonseq --geometry-types=linestring -o $W/roads.geojsonseq --overwrite
           cd build && python3 gateways.py $W/roads.geojsonseq $W/prep/prep.json $W/prep/gateways.json
           rm -f $W/roads.*
       - name: Valhalla routing tiles (driving network)
+        if: ${{ !inputs.prep_only }}
         run: |
           docker run --rm -v "$W:/w" "$VALHALLA_IMAGE" bash -lc '
             set -e; cd /w
@@ -94,6 +101,7 @@ jobs:
           sudo rm -rf $W/tiles
           python3 units.py pack $W/u_r $W/out $R-routing $W/out/index.json
       - name: Map tiles (Protomaps build)
+        if: ${{ !inputs.prep_only }}
         run: |
           for i in $(seq 0 10); do D=$(date -u -d "-$i day" +%Y%m%d); curl -fsI https://build.protomaps.com/$D.pmtiles >/dev/null && break; done
           echo "MAPBUILD=$D" >> "$GITHUB_ENV"
@@ -104,6 +112,7 @@ jobs:
           rm -f $W/map.pmtiles
           python3 units.py pack $W/u_m $W/out $R-map $W/out/index.json
       - name: Index and release
+        if: ${{ !inputs.prep_only }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

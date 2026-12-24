@@ -22,7 +22,19 @@ core = cores[rid]
 clip = core.buffer(0.5).simplify(0.01)
 cover = core.buffer(0.3)
 mine = set(me['extracts'])
-neighbours = [e for e, g in ext_poly.items() if e not in mine and g.intersects(clip)]
+gidx = geo.geofabrik_index()
+neighbours = []
+for e, g in ext_poly.items():
+    if e in mine or not g.intersects(clip):
+        continue
+    # only the smallest sub-extracts that reach into the strip (e.g. one French region, not all of France)
+    for leaf in geo.leaf_extracts(e, gidx):
+        try:
+            lg = geo.fetch_poly(leaf)
+        except Exception:
+            lg = g
+        if lg.intersects(clip) and leaf not in neighbours:
+            neighbours.append(leaf)
 geo.write_poly(clip, os.path.join(out, 'clip.poly'), rid)
 order = [r['id'] for r in cfg]
 claim, routing = {}, {}
