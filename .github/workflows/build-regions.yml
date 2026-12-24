@@ -55,7 +55,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android /usr/share/swift
           sudo mkdir -p $W && sudo chown $USER $W
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool >/dev/null
-          pip3 install -q --break-system-packages shapely==2.1.1 pmtiles==3.4.1
+          pip3 install -q --break-system-packages shapely==2.1.1 pmtiles==3.4.1 osmium==4.0.2
           curl -fsSL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz | tar xz -C /usr/local/bin pmtiles 2>/dev/null || { curl -fsSL -o p.tgz https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz; tar xzf p.tgz pmtiles; sudo mv pmtiles /usr/local/bin/; }
           df -h / $W | tail -2; nproc; free -g | head -2
       - name: Prepare region
@@ -93,6 +93,13 @@ jobs:
           osmium export $W/roads.osm.pbf -f geojsonseq --geometry-types=linestring -o $W/roads.geojsonseq --overwrite
           cd build && python3 gateways.py $W/roads.geojsonseq $W/prep/prep.json $W/prep/gateways.json
           rm -f $W/roads.*
+      - name: Planning graph (main roads)
+        if: ${{ !inputs.prep_only }}
+        run: |
+          mkdir -p $W/out
+          osmium tags-filter $W/region.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link w/route=ferry,shuttle_train -o $W/plan.osm.pbf --overwrite
+          python3 build/plan_graph.py $W/plan.osm.pbf $W/out/plan-$R.bin.gz | tee $W/plan.json
+          rm -f $W/plan.osm.pbf
       - name: Valhalla routing tiles (driving network)
         if: ${{ !inputs.prep_only }}
         run: |
@@ -139,6 +146,11 @@ jobs:
                      version=v, tag=tag, mapBuild=os.environ.get('MAPBUILD'), core=prep['core'],
                      gateways=json.load(open(f'{w}/prep/gateways.json')),
                      source='OpenStreetMap contributors (ODbL 1.0) via Geofabrik; Protomaps basemap build; Valhalla 3.9.2')
+          import hashlib
+          pf = f'{w}/out/plan-{prep["region"]}.bin.gz'
+          pj = json.load(open(f'{w}/plan.json'))
+          idx['plan'] = dict(file=os.path.basename(pf), bytes=os.path.getsize(pf), raw=pj['raw'], nodes=pj['nodes'],
+                             edges=pj['edges'], sha256=hashlib.sha256(open(pf, 'rb').read()).hexdigest())
           json.dump(idx, open(f'{w}/out/index-{prep["region"]}.json', 'w'), separators=(',', ':'))
           PY
           rm $W/out/index.json

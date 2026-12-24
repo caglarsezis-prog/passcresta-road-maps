@@ -1,0 +1,93 @@
+name: plan-graphs
+# Planning graph (main roads only) for regions already published: adds plan-<region>.bin.gz to the
+# region's latest release and its entry to index-<region>.json. Open data only (OpenStreetMap, ODbL).
+on:
+  workflow_dispatch:
+    inputs:
+      regions:
+        description: Comma separated region ids, or all (regions that have a release)
+        default: all
+permissions:
+  contents: write
+concurrency:
+  group: plan-graphs
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.l.outputs.list }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: |
+          gh release list --limit 200 --json tagName --jq '.[].tagName' > tags.txt
+          python3 - "${{ inputs.regions }}" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          ids = [r['id'] for r in json.load(open('build/regions.json'))['regions']]
+          tags = open('tags.txt').read().split()
+          have = [i for i in ids if any(t.startswith(f'r-{i}-') for t in tags)]
+          want = have if sys.argv[1] == 'all' else [x.strip() for x in sys.argv[1].split(',') if x.strip() in have]
+          print('list=' + json.dumps(want))
+          PY
+  graph:
+    needs: plan
+    if: ${{ needs.plan.outputs.list != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        region: ${{ fromJson(needs.plan.outputs.list) }}
+    env:
+      R: ${{ matrix.region }}
+      W: /mnt/w
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo mkdir -p $W && sudo chown $USER $W
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool >/dev/null
+          pip3 install -q --break-system-packages osmium==4.0.2
+      - name: Main roads of the region's extracts
+        run: |
+          dl() {
+            for i in $(seq 1 30); do
+              curl -4 -fsSL --speed-limit 100000 --speed-time 90 -o "$2" "https://download.geofabrik.de/$1-latest.osm.pbf" && return 0
+              alt=$(echo "$1" | sed 's#^europe/great-britain$#europe/united_kingdom#')
+              curl -4 -fsSL --speed-limit 100000 --speed-time 90 -o "$2" "https://download.openstreetmap.fr/extracts/$alt-latest.osm.pbf" && { echo "from openstreetmap.fr: $1"; return 0; }
+              echo "retry $i: $1"; sleep 60
+            done
+            return 1
+          }
+          mkdir -p $W/f
+          for e in $(python3 -c "import json;print(' '.join(next(r['extracts'] for r in json.load(open('build/regions.json'))['regions'] if r['id']=='$R')))"); do
+            dl "$e" $W/src.osm.pbf
+            osmium tags-filter $W/src.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link w/route=ferry,shuttle_train -o $W/f/$(basename $e).osm.pbf --overwrite
+            rm -f $W/src.osm.pbf
+          done
+          osmium merge $W/f/*.osm.pbf -o $W/plan.osm.pbf --overwrite
+      - name: Graph and release
+        run: |
+          mkdir -p $W/out
+          python3 build/plan_graph.py $W/plan.osm.pbf $W/out/plan-$R.bin.gz | tee $W/plan.json
+          TAG=$(gh release list --limit 200 --json tagName,createdAt --jq "[.[]|select(.tagName|startswith(\"r-$R-\"))]|sort_by(.createdAt)|last|.tagName")
+          gh release download "$TAG" -p "index-$R.json" -D $W/out --clobber
+          python3 - "$W" "$R" <<'PY'
+          import hashlib, json, os, sys
+          w, r = sys.argv[1:3]
+          f = f'{w}/out/index-{r}.json'
+          idx = json.load(open(f))
+          pf = f'{w}/out/plan-{r}.bin.gz'
+          pj = json.load(open(f'{w}/plan.json'))
+          idx['plan'] = dict(file=os.path.basename(pf), bytes=os.path.getsize(pf), raw=pj['raw'], nodes=pj['nodes'],
+                             edges=pj['edges'], sha256=hashlib.sha256(open(pf, 'rb').read()).hexdigest())
+          json.dump(idx, open(f, 'w'), separators=(',', ':'))
+          print(r, idx['plan'])
+          PY
+          gh release upload "$TAG" $W/out/plan-$R.bin.gz $W/out/index-$R.json --clobber
+          echo "- $R: $(du -k $W/out/plan-$R.bin.gz | cut -f1) KB, $(cat $W/plan.json)" >> "$GITHUB_STEP_SUMMARY"
