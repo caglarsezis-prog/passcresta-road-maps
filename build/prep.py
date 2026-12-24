@@ -19,13 +19,15 @@ for g in cores.values():
     shapely.prepare(g)
 me = next(r for r in cfg if r['id'] == rid)
 core = cores[rid]
-clip = core.buffer(0.5).simplify(0.01)
-cover = core.buffer(0.3)
+from shapely.geometry import box as _box
+_world = _box(-180, -90, 180, 90)
+clip = core.buffer(0.5).simplify(0.01).intersection(_world)
+cover = core.buffer(0.3).intersection(_world)
 mine = set(me['extracts'])
 gidx = geo.geofabrik_index()
 neighbours = []
 for e, g in ext_poly.items():
-    if e in mine or not g.intersects(clip):
+    if me.get('isolated') or e in mine or not g.intersects(clip):
         continue
     # only the smallest sub-extracts that reach into the strip (e.g. one French region, not all of France)
     for leaf in geo.leaf_extracts(e, gidx):

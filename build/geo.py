@@ -37,7 +37,9 @@ def fetch_poly(path, cache=None):
     x = _index().get(path)
     if x is None:
         raise KeyError(path)
-    return shape(x['geometry']).buffer(0)
+    from shapely.geometry import box as _box
+    # some outlines reach past the antimeridian (e.g. 180.5 for the Aleutians): keep the valid world
+    return shape(x['geometry']).buffer(0).intersection(_box(-180, -90, 180, 90))
 
 
 def read_poly(f):
