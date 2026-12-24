@@ -1,17 +1,35 @@
 """Shared helpers: Geofabrik .poly files, grid cells (same grid as Valhalla tiles)."""
-import math, os, subprocess
+import math, os
 from shapely.geometry import Polygon, MultiPolygon, box
 from shapely.ops import unary_union
 
 LEVEL_SIZE = {0: 4.0, 1: 1.0, 2: 0.25}
 
 
-def fetch_poly(path, cache='polys'):
-    os.makedirs(cache, exist_ok=True)
-    f = os.path.join(cache, path.replace('/', '_') + '.poly')
-    if not os.path.exists(f):
-        subprocess.run(['curl', '-4', '-fsSL', '--retry', '8', '--retry-all-errors', '--retry-delay', '5', '-o', f, f'https://download.geofabrik.de/{path}.poly'], check=True)
-    return read_poly(f)
+_IDX = None
+
+
+def _index():
+    """Geofabrik index with outlines (build/polys/index-v1.json, kept in the repository)."""
+    global _IDX
+    if _IDX is None:
+        import json
+        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'polys', 'index-v1.json')
+        feats = json.load(open(f, encoding='utf-8'))['features']
+        _IDX = {}
+        for x in feats:
+            url = x['properties']['urls']['pbf']
+            path = url.split('download.geofabrik.de/')[1].replace('-latest.osm.pbf', '')
+            _IDX[path] = x
+    return _IDX
+
+
+def fetch_poly(path, cache=None):
+    from shapely.geometry import shape
+    x = _index().get(path)
+    if x is None:
+        raise KeyError(path)
+    return shape(x['geometry']).buffer(0)
 
 
 def read_poly(f):
@@ -100,15 +118,8 @@ def tile_center(z, x, y):
     return lon, lat
 
 
-def geofabrik_index(cache='polys'):
-    import json
-    os.makedirs(cache, exist_ok=True)
-    f = os.path.join(cache, 'index-v1-nogeom.json')
-    if not os.path.exists(f):
-        subprocess.run(['curl', '-4', '-fsSL', '--retry', '8', '--retry-all-errors', '--retry-delay', '5', '-o', f,
-                        'https://download.geofabrik.de/index-v1-nogeom.json'], check=True)
-    feats = [x['properties'] for x in json.load(open(f, encoding='utf-8'))['features']]
-    return {p['id']: p for p in feats}
+def geofabrik_index(cache=None):
+    return {x['properties']['id']: x['properties'] for x in _index().values()}
 
 
 def leaf_extracts(path, idx):

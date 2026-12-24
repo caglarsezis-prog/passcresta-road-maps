@@ -9,8 +9,7 @@ import geo
 idx_dir, rel_file, out = sys.argv[1:4]
 rels = json.load(open(rel_file))
 cfg = json.load(open(os.path.join(os.path.dirname(__file__), 'regions.json')))['regions']
-gf = json.load(open(os.path.join(idx_dir, 'geofabrik-index.json'), encoding='utf-8'))['features']
-gp = {f['properties']['id']: f['properties'] for f in gf}
+gp = geo.geofabrik_index()
 
 try:
     from babel import Locale

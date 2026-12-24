@@ -65,10 +65,10 @@ jobs:
         run: |
           mkdir -p $W/src
           for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['extracts']))"); do
-            curl -4 -fsSL --retry 8 --retry-all-errors --retry-delay 5 -o $W/src/core_$(basename $e).osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
+            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 -o $W/src/core_$(basename $e).osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
           done
           for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['neighbours']))"); do
-            curl -4 -fsSL --retry 8 --retry-all-errors --retry-delay 5 -o $W/n.osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
+            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 -o $W/n.osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
             osmium extract -p $W/prep/clip.poly -s complete_ways $W/n.osm.pbf -o $W/src/strip_$(basename $e).osm.pbf --overwrite
             rm -f $W/n.osm.pbf
           done
