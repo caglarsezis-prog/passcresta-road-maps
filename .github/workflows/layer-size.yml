@@ -1,0 +1,14 @@
+name: layer-size
+# Measurement only: share of each vector tile layer in the published map units. Open data, free runner.
+on:
+  workflow_dispatch:
+    inputs:
+      regions:
+        default: benelux germany turkey us-south nordic france
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 build/layer_size.py ${{ inputs.regions }} | tee -a "$GITHUB_STEP_SUMMARY"
