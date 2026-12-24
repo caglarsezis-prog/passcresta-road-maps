@@ -123,11 +123,13 @@ jobs:
         run: |
           for i in $(seq 0 10); do D=$(date -u -d "-$i day" +%Y%m%d); curl -fsI https://build.protomaps.com/$D.pmtiles >/dev/null && break; done
           echo "MAPBUILD=$D" >> "$GITHUB_ENV"
-          BB=$(python3 -c "import json;print(','.join(map(str,json.load(open('$W/prep/prep.json'))['mapBbox'])))")
-          pmtiles extract https://build.protomaps.com/$D.pmtiles $W/map.pmtiles --bbox=$BB --maxzoom=14 --download-threads=4
-          du -m $W/map.pmtiles
-          cd build && python3 units.py map $W/map.pmtiles $W/prep/prep.json $W/u_m
-          rm -f $W/map.pmtiles
+          pmtiles extract https://build.protomaps.com/$D.pmtiles $W/map_lo.pmtiles --region=$W/prep/map_low.geojson --maxzoom=11 --download-threads=4
+          pmtiles extract https://build.protomaps.com/$D.pmtiles $W/map_hi.pmtiles --region=$W/prep/map_high.geojson --minzoom=12 --maxzoom=14 --download-threads=4
+          du -m $W/map_lo.pmtiles $W/map_hi.pmtiles
+          cd build
+          python3 units.py map $W/map_lo.pmtiles $W/prep/prep.json $W/u_m
+          python3 units.py map $W/map_hi.pmtiles $W/prep/prep.json $W/u_m
+          rm -f $W/map_lo.pmtiles $W/map_hi.pmtiles
           python3 units.py pack $W/u_m $W/out $R-map $W/out/index.json
       - name: Index and release
         if: ${{ !inputs.prep_only }}

@@ -50,6 +50,12 @@ for lvl in (0, 1, 2):
     claim[lvl] = owned
     routing[lvl] = geo.cells_intersecting(lvl, cover)
 bb = unary_union([geo.cell_box(l, i) for l in claim for i in claim[l]]).bounds
+# Map extraction areas: z7-11 over the region's 4 and 1 degree cells, z12-14 only over its 0.25 degree
+# cells (a bounding box would be far too big for irregular regions, or the whole world for Alaska).
+for name, levels in (('map_low', (0, 1)), ('map_high', (2,))):
+    area = unary_union([geo.cell_box(l, i) for l in levels for i in claim[l]])
+    json.dump({'type': 'Feature', 'properties': {}, 'geometry': mapping(area.simplify(0.001))},
+              open(os.path.join(out, f'{name}.geojson'), 'w'))
 json.dump({'region': rid, 'name': me['name'], 'extracts': me['extracts'], 'neighbours': neighbours,
            'claim': claim, 'routing': routing, 'mapBbox': [round(v, 4) for v in bb],
            'core': mapping(core.simplify(0.02))},
