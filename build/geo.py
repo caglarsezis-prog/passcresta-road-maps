@@ -1,5 +1,5 @@
 """Shared helpers: Geofabrik .poly files, grid cells (same grid as Valhalla tiles)."""
-import math, os, urllib.request
+import math, os, subprocess
 from shapely.geometry import Polygon, MultiPolygon, box
 from shapely.ops import unary_union
 
@@ -10,7 +10,7 @@ def fetch_poly(path, cache='polys'):
     os.makedirs(cache, exist_ok=True)
     f = os.path.join(cache, path.replace('/', '_') + '.poly')
     if not os.path.exists(f):
-        urllib.request.urlretrieve(f'https://download.geofabrik.de/{path}.poly', f)
+        subprocess.run(['curl', '-4', '-fsSL', '--retry', '5', '-o', f, f'https://download.geofabrik.de/{path}.poly'], check=True)
     return read_poly(f)
 
 
