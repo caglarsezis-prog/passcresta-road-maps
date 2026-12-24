@@ -33,7 +33,7 @@ jobs:
           pmtiles extract https://build.protomaps.com/$D.pmtiles b/us.pmtiles --bbox=-180,17,-64,72 --maxzoom=6
           gh release download base-2026-12-23 -D b/old
           python3 build/base.py b/eu.pmtiles b/us.pmtiles b/old/style-light.json b/out
-          cp b/old/sprite-* b/out/ && cp b/old/font-* b/out/ && mv b/out/style2-light.json b/out/style2-light.json
+          cp b/old/sprite-* b/out/ && cp b/old/font-* b/out/
           cp LICENSE LICENSE-fonts-OFL.txt LICENSE-sprites-MIT.txt b/out/
           TAG=base-2-$(date -u +%Y%m%d)
           gh release delete $TAG -y --cleanup-tag 2>/dev/null || true
