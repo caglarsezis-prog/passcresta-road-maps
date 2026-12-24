@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo mkdir -p /mnt/w && sudo chown $USER /mnt/w && mkdir -p /mnt/w/f
           for r in us-midwest us-northeast us-pacific us-south us-west; do
-            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 -o /mnt/w/src.osm.pbf https://download.geofabrik.de/north-america/$r-latest.osm.pbf
+            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 --speed-limit 100000 --speed-time 90 -o /mnt/w/src.osm.pbf https://download.geofabrik.de/north-america/$r-latest.osm.pbf
             osmium tags-filter /mnt/w/src.osm.pbf nwr/tourism=caravan_site,camp_site nwr/amenity=parking,fuel nwr/highway=rest_area,services -o /mnt/w/f/$r.osm.pbf --overwrite
             rm -f /mnt/w/src.osm.pbf
           done
