@@ -73,9 +73,10 @@ for r in cfg:
     if r['id'].startswith('us-'):
         core = shape(indexes[r['id']]['core'])
         for p in gp.values():
-            if p.get('parent') != 'us':
-                continue
-            poly = geo.fetch_poly('north-america/us/' + p['id'])
+            path = geo._norm(p['urls']['pbf'])
+            if p.get('parent') != 'us' or not path.startswith('north-america/us/'):
+                continue  # states only (not the multi-state region extracts)
+            poly = geo.fetch_poly(path)
             if core.contains(poly.representative_point()):
                 add_pack('us/' + p['id'], 'state', r['id'], poly, p)
     else:
