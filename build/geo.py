@@ -133,6 +133,7 @@ def geofabrik_index(cache=None):
 def leaf_extracts(path, idx):
     """Smallest Geofabrik extracts that together make up `path` (e.g. German states for germany)."""
     pid = path.split('/')[-1]
+    pid = {'great-britain': 'united-kingdom'}.get(pid, pid)  # GB has no sub-extracts; the UK's counties do
     kids = {}
     for p in idx.values():
         if p.get('parent'):
