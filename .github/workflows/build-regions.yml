@@ -16,7 +16,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: build-regions
+  group: build-regions-${{ inputs.prep_only }}
   cancel-in-progress: false
 jobs:
   plan:
