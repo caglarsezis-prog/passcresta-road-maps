@@ -1,0 +1,50 @@
+name: parking-us
+# Parking places for the USA again, now with truck-accepting fuel stations (OSM hgv=yes|designated or
+# truck_stop=yes); Europe tiles are carried over from the previous parking release. Open data only.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  parking:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool >/dev/null
+      - name: US extracts, filtered one at a time
+        run: |
+          sudo mkdir -p /mnt/w && sudo chown $USER /mnt/w && mkdir -p /mnt/w/f
+          for r in us-midwest us-northeast us-pacific us-south us-west; do
+            curl -4 -fsSL --retry 20 --retry-all-errors --retry-delay 30 -o /mnt/w/src.osm.pbf https://download.geofabrik.de/north-america/$r-latest.osm.pbf
+            osmium tags-filter /mnt/w/src.osm.pbf nwr/tourism=caravan_site,camp_site nwr/amenity=parking,fuel nwr/highway=rest_area,services -o /mnt/w/f/$r.osm.pbf --overwrite
+            rm -f /mnt/w/src.osm.pbf
+          done
+      - name: Tiles
+        run: |
+          mkdir -p out
+          for x in /mnt/w/f/*.osm.pbf; do osmium export "$x" -f geojsonseq -a type,id --geometry-types=point,linestring,polygon 2>/dev/null; done \
+            | python3 build/parking_build.py us usa
+          OLD=$(gh release list --limit 50 --json tagName,createdAt --jq '[.[]|select(.tagName|startswith("parking-"))]|sort_by(.createdAt)|last|.tagName')
+          gh release download "$OLD" -D old
+          # Europe (incl. Turkey) tiles unchanged; USA tiles replaced.
+          python3 - <<'PY'
+          import os, shutil, json
+          for f in os.listdir('old'):
+              if f.startswith('parking_') and f.endswith('.json.gz'):
+                  lon = int(f[:-8].split('_')[2])
+                  if lon >= -30:
+                      shutil.copy(f'old/{f}', f'out/{f}')
+          for f in os.listdir('us'):
+              shutil.copy(f'us/{f}', f'out/{f}')
+          shutil.copy('old/parking_stats_all.json', 'out/parking_stats_europe.json') if os.path.exists('old/parking_stats_all.json') else None
+          PY
+          cp LICENSE out/
+          TAG=parking-$(date -u +%Y-%m-%d)-us-fuel
+          printf 'RV sites, truck parking and rest areas (Europe incl. Turkey + USA) from OpenStreetMap (ODbL 1.0). USA now includes fuel stations that OSM marks as accepting trucks (hgv=yes/designated or truck_stop=yes); ordinary fuel stations are not included. No availability guarantee.\n' > notes.md
+          gh release delete $TAG -y --cleanup-tag 2>/dev/null || true
+          gh release create $TAG out/* --title "$TAG" --notes-file notes.md
+          cat out/parking_stats_usa.json >> "$GITHUB_STEP_SUMMARY"
