@@ -1,0 +1,130 @@
+name: build-regions
+# Builds offline routing + map units for routing regions from open data only:
+# OpenStreetMap (Geofabrik extracts, ODbL) -> Valhalla 3.9.2 routing tiles,
+# Protomaps daily basemap build (ODbL) -> vector map tiles. Publishes one release per region.
+# Free standard GitHub-hosted runners only. No secrets: uses the repository's own GITHUB_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      regions:
+        description: Region ids, comma separated (see build/regions.json), or "all"
+        default: benelux,germany
+permissions:
+  contents: write
+concurrency:
+  group: build-regions
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.p.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 - "${{ inputs.regions }}" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          ids = [r['id'] for r in json.load(open('build/regions.json'))['regions']]
+          want = ids if sys.argv[1].strip() == 'all' else [x.strip() for x in sys.argv[1].split(',') if x.strip()]
+          bad = [x for x in want if x not in ids]
+          assert not bad, f'unknown regions {bad}'
+          print('list=' + json.dumps(want))
+          PY
+  region:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        region: ${{ fromJson(needs.plan.outputs.list) }}
+    env:
+      R: ${{ matrix.region }}
+      W: /mnt/w
+      VALHALLA_IMAGE: ghcr.io/valhalla/valhalla:3.9.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disk and tools
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android /usr/share/swift
+          sudo mkdir -p $W && sudo chown $USER $W
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool >/dev/null
+          pip3 install -q --break-system-packages shapely==2.1.1 pmtiles==3.4.1
+          curl -fsSL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz | tar xz -C /usr/local/bin pmtiles 2>/dev/null || { curl -fsSL -o p.tgz https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz; tar xzf p.tgz pmtiles; sudo mv pmtiles /usr/local/bin/; }
+          df -h / $W | tail -2; nproc; free -g | head -2
+      - name: Prepare region
+        run: cd build && python3 prep.py $R $W/prep
+      - name: OSM data (region + 0.5 degree strip of neighbours)
+        run: |
+          mkdir -p $W/src
+          for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['extracts']))"); do
+            curl -fsSL --retry 3 -o $W/src/core_$(basename $e).osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
+          done
+          for e in $(python3 -c "import json;print(' '.join(json.load(open('$W/prep/prep.json'))['neighbours']))"); do
+            curl -fsSL --retry 3 -o $W/n.osm.pbf https://download.geofabrik.de/$e-latest.osm.pbf
+            osmium extract -p $W/prep/clip.poly -s complete_ways $W/n.osm.pbf -o $W/src/strip_$(basename $e).osm.pbf --overwrite
+            rm -f $W/n.osm.pbf
+          done
+          osmium merge $W/src/*.osm.pbf -o $W/region.osm.pbf --overwrite
+          rm -rf $W/src
+          du -m $W/region.osm.pbf
+      - name: Border points
+        run: |
+          osmium tags-filter $W/region.osm.pbf w/highway=motorway,trunk,primary w/route=ferry,shuttle_train -o $W/roads.osm.pbf --overwrite
+          osmium export $W/roads.osm.pbf -f geojsonseq --geometry-types=linestring -o $W/roads.geojsonseq --overwrite
+          cd build && python3 gateways.py $W/roads.geojsonseq $W/prep/prep.json $W/prep/gateways.json
+          rm -f $W/roads.*
+      - name: Valhalla routing tiles (driving network)
+        run: |
+          docker run --rm -v "$W:/w" "$VALHALLA_IMAGE" bash -lc '
+            set -e; cd /w
+            valhalla_build_config --mjolnir-tile-dir /w/tiles --mjolnir-admin /w/admin.sqlite \
+              --mjolnir-timezone /w/timezones.sqlite --mjolnir-concurrency $(nproc) > /w/v.json
+            python3 -c "import json;c=json.load(open(\"/w/v.json\"));m=c[\"mjolnir\"];m[\"include_pedestrian\"]=False;m[\"include_bicycle\"]=False;m.pop(\"tile_extract\",None);json.dump(c,open(\"/w/v.json\",\"w\"))"
+            valhalla_build_timezones > /w/timezones.sqlite || echo "timezones skipped"
+            valhalla_build_admins -c /w/v.json /w/region.osm.pbf
+            valhalla_build_tiles -c /w/v.json /w/region.osm.pbf
+            rm -f /w/*.bin'
+          sudo chown -R $USER $W
+          rm -f $W/region.osm.pbf
+          du -sh $W/tiles
+          cd build && python3 units.py routing $W/tiles $W/prep/prep.json $W/u_r
+          sudo rm -rf $W/tiles
+          python3 units.py pack $W/u_r $W/out $R-routing $W/out/index.json
+      - name: Map tiles (Protomaps build)
+        run: |
+          for i in $(seq 0 10); do D=$(date -u -d "-$i day" +%Y%m%d); curl -fsI https://build.protomaps.com/$D.pmtiles >/dev/null && break; done
+          echo "MAPBUILD=$D" >> "$GITHUB_ENV"
+          BB=$(python3 -c "import json;print(','.join(map(str,json.load(open('$W/prep/prep.json'))['mapBbox'])))")
+          pmtiles extract https://build.protomaps.com/$D.pmtiles $W/map.pmtiles --bbox=$BB --maxzoom=14 --download-threads=4
+          du -m $W/map.pmtiles
+          cd build && python3 units.py map $W/map.pmtiles $W/prep/prep.json $W/u_m
+          rm -f $W/map.pmtiles
+          python3 units.py pack $W/u_m $W/out $R-map $W/out/index.json
+      - name: Index and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(date -u +%Y%m%d)
+          TAG="r-$R-$V"
+          python3 - "$W" "$TAG" "$V" <<'PY'
+          import json, sys
+          w, tag, v = sys.argv[1:4]
+          import os
+          idx = json.load(open(f'{w}/out/index.json'))
+          prep = json.load(open(f'{w}/prep/prep.json'))
+          idx.update(schema=2, region=prep['region'], name=prep['name'], graph=f"{prep['region']}-{v}",
+                     version=v, tag=tag, mapBuild=os.environ.get('MAPBUILD'), core=prep['core'],
+                     gateways=json.load(open(f'{w}/prep/gateways.json')),
+                     source='OpenStreetMap contributors (ODbL 1.0) via Geofabrik; Protomaps basemap build; Valhalla 3.9.2')
+          json.dump(idx, open(f'{w}/out/index-{prep["region"]}.json', 'w'), separators=(',', ':'))
+          PY
+          rm $W/out/index.json
+          cp LICENSE $W/out/LICENSE
+          ls -la $W/out | tail -n +2 | awk '{s+=$5} END {print "total bytes", s}'
+          printf 'Offline routing and map units for %s.\n\nMap data (c) OpenStreetMap contributors, ODbL 1.0. Basemap: Protomaps build %s. Routing tiles: Valhalla 3.9.2 (MIT).\n' "$R" "$MAPBUILD" > notes.md
+          gh release delete "$TAG" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" $W/out/* --title "$TAG" --notes-file notes.md
+          { echo "### $R"; ls -la $W/out | awk 'NR>1{printf "- %s %.1f MB\n", $9, $5/1048576}'; } >> "$GITHUB_STEP_SUMMARY"

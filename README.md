@@ -34,3 +34,12 @@ capacity, fee, size limits, water, electricity, showers, toilets, dump station, 
 missing facts are left out, never guessed. No availability or free-space guarantee.
 
 License: ODbL 1.0, © OpenStreetMap contributors (see `LICENSE`).
+
+## How the region data is built (`build/`, `.github/workflows/build-regions.yml`)
+
+Open-data processing only, on free GitHub-hosted runners:
+1. Geofabrik OpenStreetMap extracts for the region, plus a 0.5° strip of each neighbouring extract.
+2. Valhalla 3.9.2 routing tiles (driving network) and the Protomaps daily basemap build (vector tiles).
+3. Both are cut into small units on the 4° / 1° / 0.25° grid that Valhalla uses, packed into part
+   files below 2 GiB, and listed with offset, size and SHA-256 in `index-<region>.json` (release `r-<region>-<date>`).
+4. Border points (`gateways`) where main roads and ferries cross into a neighbouring region.

@@ -1,0 +1,21 @@
+{
+ "note": "Routing build regions. Each region is built from its own Geofabrik extracts plus a 0.5 degree strip of every neighbouring extract, so routes across a region border can be joined at border points listed in the region index.",
+ "regions": [
+  {"id": "benelux", "name": "Benelux", "extracts": ["europe/netherlands", "europe/belgium", "europe/luxembourg"]},
+  {"id": "germany", "name": "Germany", "extracts": ["europe/germany"]},
+  {"id": "france", "name": "France", "extracts": ["europe/france", "europe/monaco", "europe/andorra"]},
+  {"id": "alps-italy", "name": "Italy and the Alps", "extracts": ["europe/italy", "europe/austria", "europe/switzerland", "europe/liechtenstein", "europe/slovenia", "europe/malta"]},
+  {"id": "iberia", "name": "Spain and Portugal", "extracts": ["europe/spain", "europe/portugal", "europe/azores"]},
+  {"id": "britain-ireland", "name": "Britain and Ireland", "extracts": ["europe/great-britain", "europe/ireland-and-northern-ireland", "europe/isle-of-man", "europe/guernsey-jersey"]},
+  {"id": "central", "name": "Poland, Czechia, Slovakia, Hungary", "extracts": ["europe/poland", "europe/czech-republic", "europe/slovakia", "europe/hungary"]},
+  {"id": "nordic", "name": "Nordic countries", "extracts": ["europe/norway", "europe/sweden", "europe/finland", "europe/denmark", "europe/iceland", "europe/faroe-islands"]},
+  {"id": "east", "name": "Baltics, Belarus, Ukraine, Moldova", "extracts": ["europe/estonia", "europe/latvia", "europe/lithuania", "europe/belarus", "europe/ukraine", "europe/moldova"]},
+  {"id": "balkans", "name": "Balkans, Romania, Bulgaria, Greece", "extracts": ["europe/romania", "europe/bulgaria", "europe/greece", "europe/croatia", "europe/bosnia-herzegovina", "europe/serbia", "europe/montenegro", "europe/macedonia", "europe/kosovo", "europe/albania"]},
+  {"id": "turkey", "name": "Turkey, Cyprus, Georgia", "extracts": ["europe/turkey", "europe/cyprus", "europe/georgia"]},
+  {"id": "us-northeast", "name": "US Northeast", "extracts": ["north-america/us-northeast"]},
+  {"id": "us-midwest", "name": "US Midwest", "extracts": ["north-america/us-midwest"]},
+  {"id": "us-south", "name": "US South", "extracts": ["north-america/us-south"]},
+  {"id": "us-west", "name": "US West", "extracts": ["north-america/us-west"]},
+  {"id": "us-pacific", "name": "Alaska and Hawaii", "extracts": ["north-america/us-pacific"]}
+ ]
+}
